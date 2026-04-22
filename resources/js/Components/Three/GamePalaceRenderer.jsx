@@ -252,13 +252,13 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
         const roomName = memory.room?.name || 'Work Space';
         const roomBound = roomBounds.current[roomName] || Object.values(roomBounds.current)[0] || { centerX: 0, centerZ: 0 };
 
-        const x = memory.position?.x !== undefined ? (roomBound.centerX + memory.position.x) : (roomBound.centerX + (Math.random() - 0.5) * 15);
-        const y = memory.position?.y !== undefined ? memory.position.y : (2 + Math.random() * 3);
-        const z = memory.position?.z !== undefined ? (roomBound.centerZ + memory.position.z) : (roomBound.centerZ + (Math.random() - 0.5) * 15);
+        const x = memory.position?.x !== undefined ? (roomBound.centerX + memory.position.x) : (roomBound.centerX + (Math.random() - 0.5) * 30);
+        const y = memory.position?.y !== undefined ? memory.position.y : (2 + Math.random() * 5);
+        const z = memory.position?.z !== undefined ? (roomBound.centerZ + memory.position.z) : (roomBound.centerZ + (Math.random() - 0.5) * 30);
 
-        // --- PREMIUM CRYSTAL SHARD MESH ---
-        // Replacing boxes with high-poly Icosahedrons (The Archival Shard)
-        const geometry = new THREE.IcosahedronGeometry(2.0, 0); 
+        // --- PREMIUM CRYSTAL SHARD MESH (ENLARGED) ---
+        // Increased radius from 2.0 to 5.0 for better visibility and clicking
+        const geometry = new THREE.IcosahedronGeometry(5.0, 0); 
         
         // Define Brand Shard Palette
         const shardColors = {
@@ -270,15 +270,14 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
         const color = shardColors[type] || shardColors.default;
 
         // Stable-Premium Material (High-Performance Standard Material)
-        // Replacing MeshPhysicalMaterial to prevent WebGL Context Loss on the user's hardware
         const material = new THREE.MeshStandardMaterial({
             color: color,
             metalness: 0.9,
             roughness: 0.1,
             transparent: true,
-            opacity: 0.7,
+            opacity: 0.85, // Increased opacity for better visibility
             emissive: color,
-            emissiveIntensity: 1.5, // Increased intensity to simulate glass brilliance
+            emissiveIntensity: 1.5,
         });
 
         const shard = new THREE.Mesh(geometry, material);
@@ -286,13 +285,13 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
         shard.castShadow = true;
         shard.userData = { memory, type };
 
-        // ADD GLOWING OVERLAY (Wireframe)
-        const wireGeometry = new THREE.IcosahedronGeometry(2.1, 0);
+        // ADD GLOWING OVERLAY (Wireframe - ENLARGED)
+        const wireGeometry = new THREE.IcosahedronGeometry(5.2, 0);
         const wireMaterial = new THREE.MeshBasicMaterial({ 
             color: color, 
             wireframe: true, 
             transparent: true, 
-            opacity: 0.2 
+            opacity: 0.3 
         });
         const glow = new THREE.Mesh(wireGeometry, wireMaterial);
         shard.add(glow);
@@ -397,6 +396,7 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
 
     const addControls = () => {
         const canvas = rendererRef.current.domElement;
+        let mouseDownPos = { x: 0, y: 0 };
         
         window.addEventListener('keydown', e => keysRef.current[e.code] = true);
         window.addEventListener('keyup', e => keysRef.current[e.code] = false);
@@ -404,6 +404,14 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
         canvas.addEventListener('mousedown', (e) => {
             isDragging.current = true;
             setCursorStyle('grabbing');
+            
+            // Capture start position for click threshold
+            mouseDownPos = { x: e.clientX, y: e.clientY };
+            
+            // Update mouseRef immediately so "no-move" clicks work
+            const rect = canvas.getBoundingClientRect();
+            mouseRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            mouseRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         });
 
         window.addEventListener('mouseup', (e) => {
@@ -428,13 +436,28 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
             }
         });
 
-        // Interaction: Click to Select
-        canvas.addEventListener('click', () => {
-            const raycaster = new THREE.Raycaster();
-            raycaster.setFromCamera(mouseRef.current, cameraRef.current);
-            const intersects = raycaster.intersectObjects(interactiveObjects.current);
+        // Interaction: Click to Select with Drag Protection
+        canvas.addEventListener('click', (e) => {
+            // Check if mouse moved significantly (more than 5px)
+            const moveX = Math.abs(e.clientX - mouseDownPos.x);
+            const moveY = Math.abs(e.clientY - mouseDownPos.y);
+            if (moveX > 5 || moveY > 5) return; // It was a drag, not a click
+
+            // Ensure mouseRef is perfectly aligned with current click (for touch/tap emulation)
+            const rect = canvas.getBoundingClientRect();
+            mouseRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            mouseRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycasterRef.current.setFromCamera(mouseRef.current, cameraRef.current);
+            // Use recursive: true to catch glow children as well
+            const intersects = raycasterRef.current.intersectObjects(interactiveObjects.current, true);
             if (intersects.length > 0 && onObjectClick) {
-                onObjectClick(intersects[0].object.userData.memory);
+                // Return the memory data from the parent shard (if glow was clicked)
+                const object = intersects[0].object;
+                const memoryData = object.userData.memory || object.parent?.userData.memory;
+                if (memoryData) {
+                    onObjectClick(memoryData);
+                }
             }
         });
     };
@@ -464,7 +487,7 @@ export default function GamePalaceRenderer({ rooms = [], memories = [], onObject
         
         // Check Hover for Cursor
         raycasterRef.current.setFromCamera(mouseRef.current, cameraRef.current);
-        const intersects = raycasterRef.current.intersectObjects(interactiveObjects.current);
+        const intersects = raycasterRef.current.intersectObjects(interactiveObjects.current, true);
         if (!isDragging.current) {
             setCursorStyle(intersects.length > 0 ? 'pointer' : 'grab');
         }
